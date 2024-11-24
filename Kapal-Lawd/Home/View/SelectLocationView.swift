@@ -123,10 +123,10 @@ struct SelectLocationView: View {
             .onReceive(beaconScanner.$detectedBeacons) { value in
                 
                 if value.count > 0 {
-                    let newBeacons = Array(Set(value.sorted(by: { $0.estimatedDitance < $1.estimatedDitance })))
+                    let newBeacons = Array(Set(value.sorted(by: { $0.estimatedDistance < $1.estimatedDistance })))
 
                     withAnimation(.easeInOut(duration: 0.5)) {
-                        self.beacons = newBeacons.sorted(by: { $0.estimatedDitance < $1.estimatedDitance && $0.estimatedDitance < Beacon.maxInRange.rawValue })
+                        self.beacons = newBeacons.sorted(by: { $0.estimatedDistance < $1.estimatedDistance && $0.estimatedDistance < Beacon.maxInRange.rawValue })
                         
                         let isBeaconHaveCollections = self.beacons.allSatisfy { b in
                             self.collections.contains { c in c.beaconId == b.uuid }

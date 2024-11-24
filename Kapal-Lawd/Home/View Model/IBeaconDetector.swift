@@ -1,10 +1,3 @@
-//
-//  ViewController.swift
-//  Kapal-Lawd
-//
-//  Created by Syafrie Bachtiar on 18/09/24.
-//
-
 import CoreLocation
 import Combine
 import SwiftUI
@@ -12,19 +5,17 @@ import SwiftUI
 class IBeaconDetector: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var locationManager: CLLocationManager?
     private var beaconRepo = SupabaseBeaconsRepository()
-    private var beaconData: Beacons?
-    private var lastTargetVolume: Float? = nil
-    private var currentVolumeLevel: VolumeLevel = .none
     private var isStop = false
-    private var tempClosestBeacons: [DetectedBeacon] = []
     private var timerScanner: Timer?
-    private var distances: [String:[Double]] = [:]
+    
     @ObservedObject private var audioPlayerManager = AVManager.shared
     @Published var isFindBeacon = false
-    @Published var detectedBeacons : [DetectedBeacon] = []
-    @Published var closestBeacon: CLBeacon?
+    @Published var detectedBeacons: [DetectedBeacon] = []
     @Published var isSessionActive: Bool = false
     @Published var dataBeacons: [Beacons] = []
+    
+    // Menambahkan beaconDataList untuk menyimpan RSSI per beacon
+    private var beaconDataList: [String: BeaconData] = [:]
     
     override init() {
         super.init()
@@ -44,6 +35,7 @@ class IBeaconDetector: NSObject, ObservableObject, CLLocationManagerDelegate {
             DispatchQueue.main.async {
                 self.dataBeacons = fetchedBeacons
                 self.startMonitoring()
+                print("Fetching Beacon: \(fetchedBeacons)")
             }
         } catch {
             print("Error fetching beacons: \(error.localizedDescription)")
@@ -66,21 +58,25 @@ class IBeaconDetector: NSObject, ObservableObject, CLLocationManagerDelegate {
         self.isStop = false
         self.isSessionActive = true
         locationManager.startUpdatingLocation()
+        
+        // Inisialisasi Timer hanya sekali
+        setupTimer()
     }
     
     func stopMonitoring() {
+        guard let locationManager = self.locationManager else { return }
+        
         for beacon in self.dataBeacons {
             if let uuid = UUID(uuidString: beacon.uuid) {
                 let beaconRegion = CLBeaconRegion(uuid: uuid, identifier: uuid.uuidString)
-                locationManager?.stopMonitoring(for: beaconRegion)
-                locationManager?.stopRangingBeacons(satisfying: beaconRegion.beaconIdentityConstraint)
+                locationManager.stopMonitoring(for: beaconRegion)
+                locationManager.stopRangingBeacons(satisfying: beaconRegion.beaconIdentityConstraint)
             }
         }
         self.isStop = true
         self.isSessionActive = false
         self.timerScanner?.invalidate()
         self.timerScanner = nil
-
     }
     
     // Helper function to create a unique identifier for a beacon
@@ -93,21 +89,6 @@ class IBeaconDetector: NSObject, ObservableObject, CLLocationManagerDelegate {
         if !self.isStop {
             if let beaconRegion = region as? CLBeaconRegion {
                 locationManager?.startRangingBeacons(satisfying: beaconRegion.beaconIdentityConstraint)
-            }
-        }
-        
-    }
-    
-    func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
-        if !self.isStop {
-            DispatchQueue.main.async {
-                self.dataBeacons.removeAll { $0.uuid == region.identifier }
-                if self.closestBeacon?.uuid.uuidString == region.identifier {
-                    if let beaconRegion = region as? CLBeaconRegion {
-                        self.locationManager?.stopRangingBeacons(satisfying: beaconRegion.beaconIdentityConstraint)
-                    }
-                }
-                self.makeDisactive()
             }
         }
     }
@@ -133,157 +114,104 @@ class IBeaconDetector: NSObject, ObservableObject, CLLocationManagerDelegate {
     
     func locationManager(_ manager: CLLocationManager, didRange beacons: [CLBeacon], satisfying beaconConstraint: CLBeaconIdentityConstraint) {
         if !self.isStop {
-            startCollectingDistances(beacons: beacons)
+            updateBeaconData(beacons: beacons)
+//            print("Collecting: \(beacons)")
         }
     }
     
-    private func startCollectingDistances(beacons: [CLBeacon]) {
+    // Mengupdate data RSSI untuk setiap beacon
+    private func updateBeaconData(beacons: [CLBeacon]) {
+        let now = Date()
         for beacon in beacons {
-            let distance = self.distanceFromRSSI(rssi: Double(beacon.rssi))
-            if distance != -1 && distance <= Beacon.maxInRange.rawValue {
-                distances[beacon.uuid.uuidString.lowercased(), default: []].append(distance)
-                
-                if distances[beacon.uuid.uuidString.lowercased()]!.count > 5 {
-                    distances[beacon.uuid.uuidString.lowercased()]!.removeFirst()
-                }
-            } else {
-                self.distances.removeValue(forKey: beacon.uuid.uuidString.lowercased())
-                distances[beacon.uuid.uuidString.lowercased(), default: []].append(distance)
-                if distances[beacon.uuid.uuidString.lowercased()]!.count > 5 {
-                    distances[beacon.uuid.uuidString.lowercased()]!.removeFirst()
+            let beaconId = beacon.uuid.uuidString.lowercased()
+            let rssi = Double(beacon.rssi)
+            
+            if rssi != 0 {
+                if var beaconData = beaconDataList[beaconId] {
+                    // Memperbarui waktu terakhir terdeteksi
+                    beaconData.lastDetected = now
+                    
+                    // Menambahkan nilai RSSI baru
+                    beaconData.rssiValues.append(rssi)
+                    
+                    // Menyimpan maksimal 3 nilai (3 detik terakhir)
+                    if beaconData.rssiValues.count > 3 {
+                        beaconData.rssiValues.removeFirst()
+                    }
+                    
+                    beaconDataList[beaconId] = beaconData
+                    
+                    print("Updated BeaconData for \(beaconId): \(beaconData.rssiValues)")
+                } else {
+                    // Jika beacon belum ada dalam daftar
+                    beaconDataList[beaconId] = BeaconData(rssiValues: [rssi], lastDetected: now)
+                    print("Added new BeaconData for \(beaconId): \(beaconDataList[beaconId]?.rssiValues ?? [])")
                 }
             }
         }
-        
-        timerScanner = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: false) { [weak self] _ in
-            guard let self = self else { return }
-            self.timerScanner?.invalidate()
-            self.timerScanner = nil
-            self.detectedBeacons(beacons: distances)
-        }
     }
+
     
-    private func detectedBeacons(beacons: [String:[Double]]) {
-        if !self.dataBeacons.isEmpty {
-            for (beaconId, distances) in beacons {
-                let tempBeacon = self.dataBeacons.first{ $0.uuid == beaconId.lowercased() }
-                
-                let distance = distances.reduce(0, +) / Double(distances.count)
-                
-                if distance != -1 && distance <= Beacon.maxInRange.rawValue {
-                    let temp = DetectedBeacon(
+    private func setupTimer() {
+        // Pastikan Timer hanya dijadwalkan sekali
+        guard timerScanner == nil else { return }
+        
+        // Menggunakan RunLoop.main agar Timer berjalan di main thread
+        self.timerScanner = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            print("Timer fired at \(Date())")
+            self.processBeaconData()
+        }
+        
+        // Tambahkan Timer ke RunLoop.main untuk memastikan Timer berjalan
+        RunLoop.main.add(timerScanner!, forMode: .common)
+    }
+
+    // Memproses data beacon dan mengupdate daftar beacon terdeteksi
+    private func processBeaconData() {
+        var processedBeacons: [DetectedBeacon] = []
+        
+        for (beaconId, beaconData) in beaconDataList {
+            let averageRSSI = beaconData.rssiValues.reduce(0, +) / Double(beaconData.rssiValues.count)
+            let distance = self.distanceFromRSSI(rssi: averageRSSI)
+            
+            print("Processing Beacon \(beaconId): Average RSSI = \(averageRSSI), Distance = \(distance)")
+            
+            if distance != -1 && distance <= Beacon.maxInRange.rawValue {
+                if let tempBeacon = self.dataBeacons.first(where: { $0.uuid.lowercased() == beaconId }) {
+                    let detectedBeacon = DetectedBeacon(
                         uuid: beaconId,
-                        estimatedDitance: distance,
-                        euclideanDistance: distance,
+                        estimatedDistance: distance,
+                        euclideanDistance: distance, // Sesuaikan jika ada kalkulasi lain
                         averageDistance: distance,
                         userPosition: Point(
-                            xPosition: tempBeacon!.xPosition,
-                            yPosition: tempBeacon!.yPosition)
+                            xPosition: tempBeacon.xPosition,
+                            yPosition: tempBeacon.yPosition
+                        )
                     )
-                    self.tempClosestBeacons.append(temp)
-                } else {
-                    self.distances.removeValue(forKey: beaconId)
-                    self.tempClosestBeacons.removeAll(where: { $0.uuid == beaconId })
-                    self.detectedBeacons.removeAll(where: { $0.uuid == beaconId })
-                }
-            }
-            
-            self.detectedBeacons = Array(Set(self.tempClosestBeacons.sorted(by: { $0.estimatedDitance < $1.estimatedDitance })))
-            
-            self.makeActive()
-        } else {
-            self.makeDisactive()
-        }
-    }
-    
-    private func makeActive() {
-        self.isFindBeacon = true
-    }
-    
-    private func makeDisactive() {
-        self.isFindBeacon = false
-    }
-    
-    func adjustAudioForRSSI(rssi: Double, maxRssi: Double, minRssi: Double) {
-        let levels = 5
-        let hysteresis = 2.0 // Adjust as needed
-        
-        // Calculate the delta between levels
-        let delta = (maxRssi - minRssi) / Double(levels)
-        
-        // Create dynamic thresholds
-        var thresholds: [(enter: Double, exit: Double, volumeLevel: VolumeLevel, volume: Float)] = []
-        
-        for i in 0..<levels {
-            let enter = maxRssi - Double(i) * delta
-            let exit = enter - hysteresis
-            let volumeLevel = VolumeLevel(rawValue: levels - i) ?? .none
-            let volume = Float(volumeLevel.rawValue) / Float(levels)
-            thresholds.append((enter: enter, exit: exit, volumeLevel: volumeLevel, volume: volume))
-        }
-        
-        var targetVolume: Float = 0.0
-        var newVolumeLevel: VolumeLevel = .none
-        let songTitle = audioPlayerManager.currentSongTitle
-        
-        for threshold in thresholds {
-            if currentVolumeLevel == threshold.volumeLevel {
-                // Currently in this volume level, check exit condition
-                if rssi < threshold.exit {
-                    continue
-                } else {
-                    newVolumeLevel = threshold.volumeLevel
-                    targetVolume = threshold.volume
-                    break
+                    processedBeacons.append(detectedBeacon)
+                    print("Detected Beacon: \(detectedBeacon)")
                 }
             } else {
-                // Not in this volume level, check enter condition
-                if rssi >= threshold.enter {
-                    newVolumeLevel = threshold.volumeLevel
-                    targetVolume = threshold.volume
-                    break
-                }
+                // Jika beacon berada di luar jangkauan, hapus dari daftar
+                beaconDataList.removeValue(forKey: beaconId)
+                print("Removed Beacon \(beaconId) from beaconDataList due to out of range")
             }
         }
         
-        if newVolumeLevel == .none {
-            targetVolume = 0.0
-        }
+        // Urutkan beacons dari yang terdekat
+        processedBeacons.sort { $0.estimatedDistance < $1.estimatedDistance }
         
-        if newVolumeLevel == currentVolumeLevel {
-            // No change in volume level
-            return
-        }
-        
-        print("RSSI: \(rssi), Target Volume: \(targetVolume), Current Volume Level: \(currentVolumeLevel), New Volume Level: \(newVolumeLevel)")
-        
-        if targetVolume == 0.0 {
-            if audioPlayerManager.isPlaying {
-                audioPlayerManager.fadeToVolume(targetVolume: 0.0, duration: 1.0) {
-                    self.audioPlayerManager.stopPlayback()
-                }
-            }
-            currentVolumeLevel = .none
-            lastTargetVolume = nil
-            return
-        }
-        
-        if audioPlayerManager.currentSongTitle != songTitle || !audioPlayerManager.isPlaying {
-            // Start new playback
-            audioPlayerManager.stopPlayback()
-            audioPlayerManager.currentSongTitle = songTitle
-            audioPlayerManager.fadeToVolume(targetVolume: targetVolume, duration: 1.0)
-            lastTargetVolume = targetVolume
-            currentVolumeLevel = newVolumeLevel
-        } else {
-            if lastTargetVolume != targetVolume {
-                audioPlayerManager.fadeToVolume(targetVolume: targetVolume, duration: 1.0)
-                lastTargetVolume = targetVolume
-                currentVolumeLevel = newVolumeLevel
-            }
+        // Update published property di main thread
+        DispatchQueue.main.async {
+            self.detectedBeacons = processedBeacons
+            self.isFindBeacon = !processedBeacons.isEmpty
+            print("Detected Beacons List Updated: \(self.detectedBeacons)")
         }
     }
+
     
+    // Fungsi untuk menghitung jarak dari RSSI
     func distanceFromRSSI(rssi: Double) -> Double {
         guard rssi != 0 else {
             return -1.0
@@ -294,5 +222,17 @@ class IBeaconDetector: NSObject, ObservableObject, CLLocationManagerDelegate {
         
         return distance
     }
+    
+    private func makeActive() {
+        self.isFindBeacon = true
+    }
+    
+    private func makeDisactive() {
+        self.isFindBeacon = false
+    }
+    
+    deinit {
+        timerScanner?.invalidate()
+        locationManager?.stopUpdatingLocation()
+    }
 }
-

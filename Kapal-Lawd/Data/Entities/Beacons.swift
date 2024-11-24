@@ -25,37 +25,30 @@ struct Beacons: Codable {
     }
 }
 
+struct BeaconData {
+    var rssiValues: [Double] = []
+    var lastDetected: Date = Date()
+}
+
 struct Point {
     let xPosition: Double
     let yPosition: Double
 }
 
-struct BeaconData {
-    let uuid: String
-    let rssi: Double
-    let distance: Double
-    let position: Point
-}
+//struct BeaconData {
+//    let uuid: String
+//    let rssi: Double
+//    let distance: Double
+//    let position: Point
+//}
 
-struct DetectedBeacon {
+struct DetectedBeacon: Hashable {
     let uuid: String
-    let estimatedDitance: Double
+    let estimatedDistance: Double
     let euclideanDistance: Double
     let averageDistance: Double
     let userPosition: Point
-}
-
-extension BeaconData: Hashable {
-    static func == (lhs: BeaconData, rhs: BeaconData) -> Bool {
-        return lhs.uuid == rhs.uuid
-    }
     
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(uuid)
-    }
-}
-
-extension DetectedBeacon: Hashable {
     static func == (lhs: DetectedBeacon, rhs: DetectedBeacon) -> Bool {
         return lhs.uuid == rhs.uuid
     }
@@ -64,3 +57,23 @@ extension DetectedBeacon: Hashable {
         hasher.combine(uuid)
     }
 }
+
+//extension BeaconData: Hashable {
+//    static func == (lhs: BeaconData, rhs: BeaconData) -> Bool {
+//        return lhs.uuid == rhs.uuid
+//    }
+//    
+//    func hash(into hasher: inout Hasher) {
+//        hasher.combine(uuid)
+//    }
+//}
+
+//extension DetectedBeacon: Hashable {
+//    static func == (lhs: DetectedBeacon, rhs: DetectedBeacon) -> Bool {
+//        return lhs.uuid == rhs.uuid
+//    }
+//    
+//    func hash(into hasher: inout Hasher) {
+//        hasher.combine(uuid)
+//    }
+//}
