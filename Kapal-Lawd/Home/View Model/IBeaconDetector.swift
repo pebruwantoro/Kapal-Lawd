@@ -7,6 +7,7 @@ class IBeaconDetector: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var beaconRepo = SupabaseBeaconsRepository()
     private var isStop = false
     private var timerScanner: Timer?
+    private var restartTimer: Timer? // Timer untuk restart monitoring setiap 3 detik
     
     @ObservedObject private var audioPlayerManager = AVManager.shared
     @Published var isFindBeacon = false
@@ -59,8 +60,11 @@ class IBeaconDetector: NSObject, ObservableObject, CLLocationManagerDelegate {
         self.isSessionActive = true
         locationManager.startUpdatingLocation()
         
-        // Inisialisasi Timer hanya sekali
+        // Inisialisasi Timer untuk memproses beacon data setiap 1 detik
         setupTimer()
+        
+        // Inisialisasi Timer untuk restart monitoring setiap 3 detik
+        setupRestartTimer()
     }
     
     func stopMonitoring() {
@@ -77,6 +81,10 @@ class IBeaconDetector: NSObject, ObservableObject, CLLocationManagerDelegate {
         self.isSessionActive = false
         self.timerScanner?.invalidate()
         self.timerScanner = nil
+        
+        // Hentikan restart timer jika monitoring dihentikan
+        self.restartTimer?.invalidate()
+        self.restartTimer = nil
     }
     
     // Helper function to create a unique identifier for a beacon
@@ -115,7 +123,7 @@ class IBeaconDetector: NSObject, ObservableObject, CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didRange beacons: [CLBeacon], satisfying beaconConstraint: CLBeaconIdentityConstraint) {
         if !self.isStop {
             updateBeaconData(beacons: beacons)
-//            print("Collecting: \(beacons)")
+            // print("Collecting: \(beacons)")
         }
     }
     
@@ -166,7 +174,25 @@ class IBeaconDetector: NSObject, ObservableObject, CLLocationManagerDelegate {
         // Tambahkan Timer ke RunLoop.main untuk memastikan Timer berjalan
         RunLoop.main.add(timerScanner!, forMode: .common)
     }
-
+    
+    private func setupRestartTimer() {
+        // Pastikan restartTimer hanya dijadwalkan sekali
+        guard restartTimer == nil else { return }
+        
+        self.restartTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            print("Restarting Monitoring at \(Date())")
+            self.restartMonitoring()
+        }
+        
+        RunLoop.main.add(restartTimer!, forMode: .common)
+    }
+    
+    private func restartMonitoring() {
+        self.stopMonitoring()
+        self.startMonitoring()
+    }
+    
     // Memproses data beacon dan mengupdate daftar beacon terdeteksi
     private func processBeaconData() {
         var processedBeacons: [DetectedBeacon] = []
@@ -233,6 +259,7 @@ class IBeaconDetector: NSObject, ObservableObject, CLLocationManagerDelegate {
     
     deinit {
         timerScanner?.invalidate()
+        restartTimer?.invalidate()
         locationManager?.stopUpdatingLocation()
     }
 }

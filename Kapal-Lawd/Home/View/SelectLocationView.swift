@@ -7,6 +7,8 @@
 
 import SwiftUI
 import SDWebImageSwiftUI
+import SwiftUI
+import SDWebImageSwiftUI
 
 struct SelectLocationView: View {
     @State private var isVisible = false
@@ -32,70 +34,70 @@ struct SelectLocationView: View {
                                 .padding(.bottom, 2)
                                 .foregroundColor(.gray)
                             
-                            ForEach(Array(beacons.enumerated()), id: \.offset) { idx, beacon in
-                                if !collections.isEmpty {
-                                    if let collection = collections.first(where: { $0.beaconId == beacon.uuid }) {
-                                        NavigationLink(destination:
-                                                        PlaylistView(
-                                                            isExploring: .constant(true),
-                                                            collections: Binding(get: { collections.first(where: { $0.beaconId == beacon.uuid }) }, set: { _ in }),
-                                                            selectedBeaconId: .constant(beacon.uuid)
-                                                        )
-                                                            .navigationBarHidden(true)
-                                                            .environmentObject(audioPlayerViewModel)
-                                                            .environmentObject(beaconScanner)
-                                                            .environmentObject(playlistPlayerViewModel)
-                                                            .onAppear {
-                                                                beaconScanner.stopMonitoring()
-                                                            }
-                                                       
-                                        ) {
-                                            VStack(alignment: .leading){
-                                                HStack {
-                                                    WebImage(url: URL(string: collection.icon))
-                                                        .resizable()
-                                                        .scaledToFit()
-                                                        .frame(width: 74, height: 74)
-                                                    
-                                                    VStack(alignment: .leading, spacing: 2) {
-                                                        Text(collection.roomId)
-                                                            .font(.footnote)
-                                                            .padding(.horizontal, 6)
-                                                        
-                                                        Text(collection.name)
-                                                            .font(.headline)
-                                                            .padding(.horizontal, 6)
-                                                        
-                                                        Text(collection.category)
-                                                            .font(.caption).italic()
-                                                            .padding(.horizontal, 6)
+                            ForEach(beacons, id: \.uuid) { beacon in
+                                if let collection = collections.first(where: { $0.beaconId == beacon.uuid }) {
+                                    NavigationLink(destination:
+                                                    PlaylistView(
+                                                        isExploring: .constant(true),
+                                                        collections: Binding(
+                                                            get: { collections.first(where: { $0.beaconId == beacon.uuid }) },
+                                                            set: { _ in }
+                                                        ),
+                                                        selectedBeaconId: .constant(beacon.uuid)
+                                                    )
+                                                    .navigationBarHidden(true)
+                                                    .environmentObject(audioPlayerViewModel)
+                                                    .environmentObject(beaconScanner)
+                                                    .environmentObject(playlistPlayerViewModel)
+                                                    .onAppear {
+                                                        beaconScanner.stopMonitoring()
                                                     }
-                                                    .frame(width: 180, height: 54, alignment: .leading)
+                                    ) {
+                                        VStack(alignment: .leading) {
+                                            HStack {
+                                                WebImage(url: URL(string: collection.icon))
+                                                    .resizable()
+                                                    .scaledToFit()
+                                                    .frame(width: 74, height: 74)
+                                                
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(collection.roomId)
+                                                        .font(.footnote)
+                                                        .padding(.horizontal, 6)
                                                     
-                                                    HStack (spacing: 1) {
-                                                        Spacer()
-                                                        Text(String(format: "%.2f m", beacon.averageDistance))
-                                                            .font(.footnote)
-                                                            .frame(width: 55)
-                                                        Image(systemName: "chevron.forward")
-                                                    }
-                                                    .frame(maxWidth: .infinity)
-                                                    .foregroundColor(.gray)
+                                                    Text(collection.name)
+                                                        .font(.headline)
+                                                        .padding(.horizontal, 6)
+                                                    
+                                                    Text(collection.category)
+                                                        .font(.caption).italic()
+                                                        .padding(.horizontal, 6)
                                                 }
-                                                Text(collection.longContents)
-                                                    .font(.caption)
-                                                    .multilineTextAlignment(.leading)
-                                                    .padding(.top, 4)
+                                                .frame(width: 180, height: 54, alignment: .leading)
+                                                
+                                                HStack(spacing: 1) {
+                                                    Spacer()
+                                                    Text(String(format: "%.2f m", beacon.averageDistance))
+                                                        .font(.footnote)
+                                                        .frame(width: 55)
+                                                    Image(systemName: "chevron.forward")
+                                                }
+                                                .frame(maxWidth: .infinity)
+                                                .foregroundColor(.gray)
                                             }
-                                            .frame(maxWidth: .infinity, maxHeight: 155)
-                                            .foregroundColor(.black)
-                                            .padding(.horizontal, 12)
-                                            .cornerRadius(16)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 16)
-                                                    .stroke(Color.gray, lineWidth: 0.5)
-                                            )
+                                            Text(collection.longContents)
+                                                .font(.caption)
+                                                .multilineTextAlignment(.leading)
+                                                .padding(.top, 4)
                                         }
+                                        .frame(maxWidth: .infinity, maxHeight: 155)
+                                        .foregroundColor(.black)
+                                        .padding(.horizontal, 12)
+                                        .cornerRadius(16)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 16)
+                                                .stroke(Color.gray, lineWidth: 0.5)
+                                        )
                                     }
                                 }
                             }
@@ -118,13 +120,38 @@ struct SelectLocationView: View {
                 .task {
                     await reloadCollections()
                 }
+                
+                // Tambahkan tombol untuk memulai dan menghentikan monitoring (opsional)
+                HStack(spacing: 20) {
+                    Button(action: {
+                        beaconScanner.stopMonitoring()
+                        print("Monitoring stopped manually.")
+                    }) {
+                        Text("Stop Monitoring")
+                            .foregroundColor(.white)
+                            .padding()
+                            .background(Color.red)
+                            .cornerRadius(8)
+                    }
+                    
+                    Button(action: {
+                        beaconScanner.startMonitoring()
+                        print("Monitoring started manually.")
+                    }) {
+                        Text("Start Monitoring")
+                            .foregroundColor(.white)
+                            .padding()
+                            .background(Color.green)
+                            .cornerRadius(8)
+                    }
+                }
+                .padding(.bottom, 20)
             }
             .ignoresSafeArea()
             .onReceive(beaconScanner.$detectedBeacons) { value in
-                
                 if value.count > 0 {
                     let newBeacons = Array(Set(value.sorted(by: { $0.estimatedDistance < $1.estimatedDistance })))
-
+                    
                     withAnimation(.easeInOut(duration: 0.5)) {
                         self.beacons = newBeacons.sorted(by: { $0.estimatedDistance < $1.estimatedDistance && $0.estimatedDistance < Beacon.maxInRange.rawValue })
                         
@@ -139,10 +166,12 @@ struct SelectLocationView: View {
                             
                             let beaconDoNotHaveCollections = temp.map({ $0.uuid })
                             
-                            Task {
-                                let collection = await audioPlayerViewModel.fetchCollectionByBeaconId(id: beaconDoNotHaveCollections[0])
-                                if !collection.isEmpty {
-                                    self.collections.append(collection[0])
+                            if let firstBeaconId = beaconDoNotHaveCollections.first {
+                                Task {
+                                    let collection = await audioPlayerViewModel.fetchCollectionByBeaconId(id: firstBeaconId)
+                                    if !collection.isEmpty {
+                                        self.collections.append(collection[0])
+                                    }
                                 }
                             }
                         }
@@ -155,8 +184,9 @@ struct SelectLocationView: View {
                 await refreshData()
             }
         }
+
     }
-    
+    /// Menghapus semua collections dan memuat ulang collections berdasarkan beacons yang terdeteksi
     func refreshData() async {
         collections.removeAll()
         do {
@@ -166,6 +196,7 @@ struct SelectLocationView: View {
         }
     }
     
+    /// Memuat ulang collections berdasarkan beacons yang terdeteksi
     func reloadCollections() async {
         for beacon in beacons {
             Task {
@@ -177,11 +208,4 @@ struct SelectLocationView: View {
         }
         self.initializeData = true
     }
-}
-
-#Preview {
-    @Previewable var beaconScanner: IBeaconDetector = IBeaconDetector()
-    
-    SelectLocationView()
-        .environmentObject(beaconScanner)
 }
